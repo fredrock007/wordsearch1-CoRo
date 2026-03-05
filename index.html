@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coding & Robotics Word Search</title>
+  <style>
+    :root{
+      --bg:#f5f6f8;
+      --surface:#ffffff;
+      --text:#111827;
+      --muted:#6b7280;
+      --border:#dde3ea;
+      --brand:#b11226;   /* Disa red */
+      --brand2:#8f0e1e;
+      --shadow:0 10px 26px rgba(17,24,39,.10);
+      --radius:14px;
+
+      /* Pen cursor (SVG). Falls back to crosshair if unsupported. */
+      --pen-cursor: url('data:image/svg+xml;utf8,\
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">\
+  <path d="M23.5 3.5l5 5L12.2 24.8 6 26l1.2-6.2L23.5 3.5z" fill="%23000"/>\
+  <path d="M22 5l5 5" stroke="%23fff" stroke-width="2" stroke-linecap="round"/>\
+  <path d="M6 26l3-3" stroke="%23fff" stroke-width="2" stroke-linecap="round"/>\
+</svg>') 6 26, crosshair;
+    }
+
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial}
+
+    .topbar{
+      background:linear-gradient(90deg,var(--brand),#7f0b18);
+      color:#fff; padding:14px 18px; display:flex; align-items:center; gap:16px;
+      box-shadow:var(--shadow);
+    }
+    .logo{
+      width:88px;height:88px;border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center;
+      overflow:hidden; flex:0 0 auto;
+    }
+    .logo img{width:100%;height:100%;object-fit:contain}
+    .topmeta{flex:1}
+    .topmeta .course{font-size:28px;font-weight:800;line-height:1.05}
+    .topmeta .quiz{opacity:.95;margin-top:4px}
+
+    .timerBox{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:180px}
+    .pill{
+      background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.25);
+      padding:10px 14px;border-radius:999px;font-weight:800;
+    }
+    .copyright{font-size:12px;opacity:.9}
+    .divider{height:3px;background:#fff;opacity:.08}
+
+    .wrap{max-width:1400px;margin:16px auto;padding:0 14px;display:grid;grid-template-columns:360px 1fr;gap:14px}
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+
+    .sidebar{padding:14px}
+    .h1{font-size:20px;font-weight:900;margin:0 0 6px}
+    .sub{color:var(--muted);font-size:13px;margin:0 0 12px}
+
+    .legend{font-size:12px;opacity:.9;margin-top:6px;color:var(--muted)}
+
+    .btn{
+      padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:#fff;font-weight:900;cursor:pointer;
+    }
+    .btn.brand{background:var(--brand);color:#fff;border-color:transparent}
+    .btn.brand:hover{background:var(--brand2)}
+    .btn:disabled{opacity:.55;cursor:not-allowed}
+
+    .main{padding:0}
+    .titleRow{padding:14px;border-bottom:1px solid var(--border)}
+    .titleRow h2{margin:0;font-size:22px}
+    .titleRow p{margin:6px 0 0;color:var(--muted)}
+
+    .controls{
+      display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px;border-bottom:1px solid var(--border)
+    }
+    .controls .spacer{flex:1}
+
+    .content{padding:14px;min-height:420px}
+
+    /* Grid wrapper stays large; scroll if needed */
+    .grid-wrap{width:100%;overflow:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px}
+
+    #grid{
+      --cell: clamp(44px, 4.8vw, 62px);
+      display:grid;
+      grid-template-columns: repeat(15, var(--cell));
+      justify-content:start;
+      width:max-content;
+      gap:0;
+      margin:0 auto;
+      touch-action:none;
+      cursor: var(--pen-cursor, crosshair);
+    }
+
+    .cell{
+      width:var(--cell);
+      height:var(--cell);
+      border:1px solid #cfd6df;
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      font-size: clamp(16px, 2.0vw, 20px);
+      background:#fff;
+      user-select:none;
+      -webkit-user-select:none;
+      -webkit-tap-highlight-color: transparent;
+      cursor: var(--pen-cursor, crosshair);
+      transition: transform 120ms ease;
+    }
+
+    /* pencil-like preview while dragging */
+    .preview{
+      background:#e5e7eb;
+      color:#111;
+      outline:2px solid rgba(177,18,38,0.20);
+      outline-offset:-2px;
+    }
+
+    /* locked = found word cells (color is set inline) */
+    .locked{color:#fff;border-color: rgba(0,0,0,0.10)}
+
+    @keyframes jelly {
+      0%   { transform: scale3d(1,1,1); }
+      30%  { transform: scale3d(1.18,0.82,1); }
+      40%  { transform: scale3d(0.86,1.14,1); }
+      50%  { transform: scale3d(1.08,0.92,1); }
+      65%  { transform: scale3d(0.95,1.05,1); }
+      75%  { transform: scale3d(1.03,0.97,1); }
+      100% { transform: scale3d(1,1,1); }
+    }
+    .jello{animation:jelly 520ms ease}
+
+    #wordlist{line-height:1.9}
+
+    .word{
+      display:inline-block;
+      margin:6px;
+      padding:6px 10px;
+      border-radius:999px;
+      background:#fff;
+      border:1px solid var(--border);
+      font-weight:900;
+      font-size:13.5px;
+      letter-spacing:0.2px;
+      transform-origin:center;
+      position:relative;
+    }
+
+    .word.crossed{
+      text-decoration: line-through;
+      text-decoration-thickness: 2px;
+      text-decoration-color: rgba(255,255,255,0.85);
+      opacity:0.95;
+    }
+
+    .word.crossed::before{
+      content:"✓";
+      position:absolute;
+      left:-6px;
+      top:-8px;
+      width:18px;
+      height:18px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      border-radius:999px;
+      background: rgba(255,255,255,0.95);
+      color:#111;
+      font-size:12px;
+      font-weight:900;
+      box-shadow:0 6px 16px rgba(0,0,0,0.18);
+    }
+
+    .found{color:#fff;border-color: rgba(0,0,0,0.06)}
+
+    .tip{
+      padding:10px 12px;border-radius:12px;border:1px dashed rgba(177,18,38,.30);
+      background:rgba(177,18,38,.06); color:var(--brand); font-weight:900; font-size:13px;
+      margin:10px 0 0;
+    }
+
+    .foot{padding:10px 14px;color:var(--muted);font-size:12px;border-top:1px solid var(--border)}
+
+    /* Confetti canvas sits over the page when active */
+    #confetti{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;display:none;z-index:50}
+
+    /* Completion modal */
+    #celebrate{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);z-index:60;padding:18px}
+    .celebrate-card{background:#fff;border-radius:18px;padding:18px 18px 14px;max-width:420px;width:100%;box-shadow:0 18px 50px rgba(0,0,0,0.25)}
+    .celebrate-title{font-weight:900;font-size:22px;margin-bottom:6px}
+    .celebrate-sub{font-weight:700;opacity:0.85;margin-bottom:12px}
+    .celebrate-actions{display:flex;justify-content:flex-end;gap:10px}
+
+    /* iPad / smaller screens */
+    @media (max-width: 980px){
+      .wrap{grid-template-columns:1fr}
+      .timerBox{min-width:auto}
+      .topmeta .course{font-size:22px}
+      .logo{width:72px;height:72px}
+    }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="logo">
+      <img src="disa-logo.png" alt="Disa Primary School Logo" onerror="this.style.display='none'">
+    </div>
+    <div class="topmeta">
+      <div class="course">Course: Coding &amp; Robotics</div>
+      <div class="quiz">Activity: Word Search</div>
+    </div>
+    <div class="timerBox">
+      <div class="pill">Time&nbsp;&nbsp;<span id="timerText">00:00</span></div>
+      <div class="copyright">© MR SAMUELS</div>
+    </div>
+  </div>
+  <div class="divider"></div>
+
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <div id="celebrate" role="dialog" aria-modal="true" aria-label="Completion message">
+    <div class="celebrate-card">
+      <div class="celebrate-title">Well done!</div>
+      <div class="celebrate-sub">You found all the words.</div>
+      <div class="celebrate-sub" style="margin-top:-6px;" id="finalTime">Time: 00:00</div>
+      <div class="celebrate-actions">
+        <button id="btnPlayAgain" type="button">Play again</button>
+      </div>
+    </div>
+  </div>
+
+    <div class="wrap">
+    <!-- SIDEBAR -->
+    <div class="card sidebar">
+      <div class="h1">Words to find</div>
+      <p class="sub"><b>Total:</b> 20 words • Drag in a straight line (horizontal / vertical / diagonal) • You can also drag backwards.</p>
+
+      <div id="wordlist" aria-label="Words to find"></div>
+
+      <div class="tip">Tip: Use <b>Show me how</b> once if you get stuck.</div>
+    </div>
+
+    <!-- MAIN -->
+    <div class="card main">
+      <div class="titleRow">
+        <h2>Coding &amp; Robotics Word Search</h2>
+        <p>Use the pen cursor to drag across letters. When a word is correct it will pop and lock in colour. Reset anytime.</p>
+      </div>
+
+      <div class="controls">
+        <button class="btn" id="btnDemo" type="button">Show me how</button>
+        <button class="btn" id="btnReset" type="button">Reset puzzle</button>
+        <div class="spacer"></div>
+        <div class="legend">Grey = pencil preview • Colour + pop = word found</div>
+      </div>
+
+      <div class="content">
+        <div class="grid-wrap" aria-label="Word search grid container">
+          <div id="grid" aria-label="Word search grid"></div>
+        </div>
+      </div>
+
+      <div class="foot">Prepared by Mr Samuels</div>
+    </div>
+  </div>
+
+<script>
+  // ✅ Word list (includes: ROBOTICS, CODE, SERVO, ARDUINO)
+  const words = [
+    "ROBOT",
+    "ROBOTICS",
+    "CODING",
+    "CODE",
+    "PROGRAM",
+    "ALGORITHM",
+    "NETWORK",
+    "SENSOR",
+    "MOTOR",
+    "DATA",
+    "LOOP",
+    "COMPUTER",
+    "MACHINE",
+    "INPUT",
+    "OUTPUT",
+    "LOGIC",
+    "BUG",
+    "DEBUG",
+    "SERVO",
+    "ARDUINO"
+  ];
+
+  // ✅ 15×15 grid (ALL words are inside)
+  const gridLetters = [
+    "L I N P U T U P T U O K D X W",
+    "O R E D O C H E D R F Y B X Z",
+    "O M O O U Y B I U S E R V O X",
+    "P R A T Z T I O N I U D R A G",
+    "N O O R O Q C C N H G R L M Q",
+    "Y S R C G M K R O W T E N A A",
+    "C N M O I O B F J Q X T J C L",
+    "O E V R B A R H I Q Q U A H K",
+    "D S R O B O T P I S X P M I L",
+    "I D R K D W T O F V X M E N P",
+    "N X U H A U H I C I E O O E Y",
+    "G J M X T K M M C Q L C P I S",
+    "S B L S A X V R P S G U B E D",
+    "Z U M H T I R O G L A P J J K",
+    "A G X W K E I S U N C I G O L"
+  ];
+
+  const grid = gridLetters.map(r => r.split(" "));
+
+  const gridEl = document.getElementById("grid");
+  const wordListEl = document.getElementById("wordlist");
+  const btnDemo = document.getElementById("btnDemo");
+  const btnReset = document.getElementById("btnReset");
+  const btnPlayAgain = document.getElementById("btnPlayAgain");
+  const confettiCanvas = document.getElementById("confetti");
+  const celebrateEl = document.getElementById("celebrate");
+  const timerTextEl = document.getElementById("timerText");
+  // Note: timerText exists in the topbar pill (single source of truth).
+  const finalTimeEl = document.getElementById("finalTime");
+
+  // A pool of pleasant highlight colours (cycled)
+  const colorPool = [
+    "#ef4444", // red
+    "#f97316", // orange
+    "#eab308", // yellow
+    "#22c55e", // green
+    "#06b6d4", // cyan
+    "#3b82f6", // blue
+    "#8b5cf6", // violet
+    "#ec4899"  // pink
+  ];
+  let colorIndex = 0;
+
+  // --- Timer
+  let timerStarted = false;
+  let timerStartMs = 0;
+  let timerInterval = null;
+  let timerLastShown = "00:00";
+
+  function formatTime(ms){
+    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    const mm = String(minutes).padStart(2, "0");
+    const ss = String(seconds).padStart(2, "0");
+    return `${mm}:${ss}`;
+  }
+
+  function setTimerText(text){
+    timerLastShown = text;
+    if (timerTextEl) timerTextEl.textContent = text;
+    if (finalTimeEl) finalTimeEl.textContent = `Time: ${text}`;
+  }
+
+  function startTimer(){
+    if (timerStarted) return;
+    timerStarted = true;
+    timerStartMs = performance.now();
+
+    timerInterval = setInterval(() => {
+      const now = performance.now();
+      setTimerText(formatTime(now - timerStartMs));
+    }, 200);
+  }
+
+  function stopTimer(){
+    if (!timerStarted) return;
+    timerStarted = false;
+    if (timerInterval) clearInterval(timerInterval);
+    timerInterval = null;
+  }
+
+  function resetTimer(){
+    stopTimer();
+    setTimerText("00:00");
+  }
+
+  // Initialize timer UI
+  setTimerText("00:00");
+
+  // word -> colour mapping
+  const wordColor = new Map();
+  // locked cell keys: "x,y" -> colour
+  const lockedCells = new Map();
+  // found words set
+  const foundWords = new Set();
+
+  // Render grid
+  for (let y=0; y<grid.length; y++){
+    for (let x=0; x<grid[0].length; x++){
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.textContent = grid[y][x];
+      cell.dataset.x = String(x);
+      cell.dataset.y = String(y);
+      gridEl.appendChild(cell);
+    }
+  }
+
+
+  // Render word list
+  for (const w of words) {
+    const el = document.createElement("span");
+    el.className = "word";
+    el.id = `w_${w}`;
+    el.textContent = w;
+    wordListEl.appendChild(el);
+  }
+
+  function getCell(x, y){
+    return gridEl.querySelector(`.cell[data-x="${x}"][data-y="${y}"]`);
+  }
+
+  function cellKey(x,y){
+    return `${x},${y}`;
+  }
+
+  function applyLockedStyle(cell, color){
+    cell.classList.remove("preview");
+    cell.classList.add("locked");
+    cell.style.background = color;
+  }
+
+  function refreshLockedCells(){
+    // After clearing previews, re-apply locked colours
+    for (const [k, color] of lockedCells.entries()){
+      const [x,y] = k.split(",").map(n => parseInt(n,10));
+      const c = getCell(x,y);
+      if (c) applyLockedStyle(c, color);
+    }
+  }
+
+  // --- Sound: quick "pop" using WebAudio (no external file needed)
+  let audioCtx = null;
+  function ensureAudio(){
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  }
+
+  function playPop(){
+    try {
+      ensureAudio();
+      const t0 = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(520, t0);
+      osc.frequency.exponentialRampToValueAtTime(170, t0 + 0.09);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.22, t0 + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+    } catch (e) {
+      // silent fail
+    }
+  }
+
+  function playFanfare(){
+    try {
+      ensureAudio();
+      const t0 = audioCtx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((f, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, t0 + i*0.12);
+        gain.gain.setValueAtTime(0.0001, t0 + i*0.12);
+        gain.gain.exponentialRampToValueAtTime(0.18, t0 + i*0.12 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + i*0.12 + 0.18);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t0 + i*0.12);
+        osc.stop(t0 + i*0.12 + 0.20);
+      });
+    } catch (e) {
+      // silent fail
+    }
+  }
+
+  // --- Confetti (no libraries)
+  function runConfetti(durationMs = 1800){
+    const c = confettiCanvas;
+    const ctx = c.getContext("2d");
+
+    const resize = () => {
+      c.width = Math.floor(window.innerWidth * (window.devicePixelRatio || 1));
+      c.height = Math.floor(window.innerHeight * (window.devicePixelRatio || 1));
+      c.style.width = window.innerWidth + "px";
+      c.style.height = window.innerHeight + "px";
+      ctx.setTransform((window.devicePixelRatio || 1), 0, 0, (window.devicePixelRatio || 1), 0, 0);
+    };
+    resize();
+
+    c.style.display = "block";
+
+    const pieces = [];
+    const N = 160;
+    for (let i=0; i<N; i++){
+      pieces.push({
+        x: Math.random() * window.innerWidth,
+        y: -20 - Math.random() * window.innerHeight * 0.4,
+        w: 6 + Math.random() * 6,
+        h: 10 + Math.random() * 10,
+        vx: (-1 + Math.random() * 2) * 2.2,
+        vy: 2.4 + Math.random() * 3.4,
+        rot: Math.random() * Math.PI,
+        vr: (-1 + Math.random()*2) * 0.12,
+        col: colorPool[i % colorPool.length]
+      });
+    }
+
+    const tStart = performance.now();
+
+    function frame(t){
+      const elapsed = t - tStart;
+      ctx.clearRect(0,0,window.innerWidth, window.innerHeight);
+
+      for (const p of pieces){
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        // wrap
+        if (p.x < -40) p.x = window.innerWidth + 40;
+        if (p.x > window.innerWidth + 40) p.x = -40;
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.col;
+        ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+        ctx.restore();
+      }
+
+      if (elapsed < durationMs){
+        requestAnimationFrame(frame);
+      } else {
+        c.style.display = "none";
+      }
+    }
+
+    window.addEventListener("resize", resize, { once:true });
+    requestAnimationFrame(frame);
+  }
+
+  function celebrateIfComplete(){
+    if (foundWords.size !== words.length) return;
+    stopTimer();
+    // ensure modal shows the final time
+    setTimerText(timerLastShown);
+    runConfetti(2000);
+    playFanfare();
+    celebrateEl.style.display = "flex";
+  }
+
+  function nextColor(){
+    const c = colorPool[colorIndex % colorPool.length];
+    colorIndex++;
+    return c;
+  }
+
+  function markWordFound(word, coords){
+    if (foundWords.has(word)) return; // already found
+
+    const color = wordColor.get(word) || (() => {
+      const c = nextColor();
+      wordColor.set(word, c);
+      return c;
+    })();
+
+    // Lock the cells
+    for (const {x,y} of coords){
+      const key = cellKey(x,y);
+      lockedCells.set(key, color);
+      const cell = getCell(x,y);
+      if (cell) applyLockedStyle(cell, color);
+    }
+
+    // Update word pill
+    const pill = document.getElementById(`w_${word}`);
+    if (pill){
+      pill.classList.add("found", "crossed", "jello");
+      pill.style.background = color;
+      setTimeout(() => pill.classList.remove("jello"), 650);
+    }
+
+    foundWords.add(word);
+
+    // pop sound
+    playPop();
+
+    // if all words found: celebrate
+    celebrateIfComplete();
+  }
+
+  // --- Straight-line selection (classic wordsearch behaviour)
+  let selecting = false;
+  let startCell = null;
+  let dir = null; // {dx,dy} (kept for potential debugging, but we no longer hard-lock direction)
+  let previewCoords = []; // [{x,y}]
+
+  function clearPreview(){
+    const cells = gridEl.querySelectorAll(".cell.preview");
+    cells.forEach(c => c.classList.remove("preview"));
+    previewCoords = [];
+    dir = null;
+    startCell = null;
+    refreshLockedCells();
+  }
+
+  function isLocked(x,y){
+    return lockedCells.has(cellKey(x,y));
+  }
+
+  function previewPath(fromX, fromY, toX, toY){
+    // Only allow straight (8 directions) with integer steps
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+
+    // Determine step
+    let sx = 0, sy = 0;
+
+    if (dx === 0 && dy === 0) {
+      sx = 0; sy = 0;
+    } else {
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+
+      // horizontal
+      if (dy === 0) { sx = Math.sign(dx); sy = 0; }
+      // vertical
+      else if (dx === 0) { sx = 0; sy = Math.sign(dy); }
+      // diagonal (must be equal steps)
+      else if (adx === ady) { sx = Math.sign(dx); sy = Math.sign(dy); }
+      else {
+        return null; // not a valid straight path
+      }
+    }
+
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    const coords = [];
+    for (let i=0; i<=steps; i++){
+      coords.push({x: fromX + sx*i, y: fromY + sy*i});
+    }
+
+    return {coords, dir: {dx:sx, dy:sy}};
+  }
+
+  function setPreview(coords){
+    // clear existing preview visuals
+    gridEl.querySelectorAll(".cell.preview").forEach(c => c.classList.remove("preview"));
+
+    previewCoords = coords;
+
+    for (const {x,y} of coords){
+      // do not override locked colors; keep them locked
+      if (isLocked(x,y)) continue;
+      const cell = getCell(x,y);
+      if (cell) cell.classList.add("preview");
+    }
+
+    refreshLockedCells();
+  }
+
+  function selectionString(coords){
+    return coords.map(({x,y}) => getCell(x,y)?.textContent || "").join("");
+  }
+
+  function tryComplete(){
+    if (!previewCoords.length) return;
+    const s = selectionString(previewCoords);
+    const sr = s.split("").reverse().join("");
+
+    // check exact match (forward or backward)
+    for (const w of words){
+      if (s === w || sr === w){
+        // normalize to forward coords for the word (we keep coords as selected)
+        markWordFound(w, previewCoords);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // --- Accurate hit-testing (cross-browser, works with responsive/zoomed grids)
+  // We ask the browser which .cell is under the pointer, instead of guessing with math.
+  function pointToCell(clientX, clientY){
+    const el = document.elementFromPoint(clientX, clientY);
+    if (!el) return null;
+    if (el.classList && el.classList.contains("cell")) return el;
+    return el.closest ? el.closest(".cell") : null;
+  }
+
+  function onPointerDown(e){
+    if (hinting) return; // ignore input while the hint is running
+
+    const target = pointToCell(e.clientX, e.clientY) || e.target;
+    if (!target || !target.classList || !target.classList.contains("cell")) return;
+
+    e.preventDefault();
+    ensureAudio(); // unlock audio on first interaction
+
+    // Start timer on the learner's first real interaction (not during demo)
+    startTimer();
+
+    selecting = true;
+    clearPreview();
+
+    startCell = target;
+    const sx = parseInt(startCell.dataset.x, 10);
+    const sy = parseInt(startCell.dataset.y, 10);
+
+    setPreview([{x:sx, y:sy}]);
+
+    // Capture pointer so we keep receiving move events even if the cursor leaves the grid
+    gridEl.setPointerCapture?.(e.pointerId);
+  }
+
+  function onPointerMove(e){
+    if (!selecting || !startCell) return;
+
+    const el = pointToCell(e.clientX, e.clientY);
+    if (!el || !el.classList.contains("cell")) return;
+
+    const sx = parseInt(startCell.dataset.x, 10);
+    const sy = parseInt(startCell.dataset.y, 10);
+    const tx = parseInt(el.dataset.x, 10);
+    const ty = parseInt(el.dataset.y, 10);
+
+    const path = previewPath(sx, sy, tx, ty);
+    if (!path) return;
+
+    // Always allow updates; this feels much better on touch screens.
+    dir = path.dir;
+    setPreview(path.coords);
+  }
+
+  function onPointerUp(){
+    if (!selecting) return;
+    selecting = false;
+
+    // If it's a real word, lock it in colour + pop.
+    const completed = tryComplete();
+
+    // If not completed, clear the pencil preview a bit slower (so learners can SEE it)
+    if (!completed) {
+      setTimeout(() => clearPreview(), 420);
+    } else {
+      // clear the grey preview quickly, but keep locked colours
+      setTimeout(() => {
+        gridEl.querySelectorAll(".cell.preview").forEach(c => c.classList.remove("preview"));
+        previewCoords = [];
+        refreshLockedCells();
+      }, 90);
+    }
+  }
+
+  gridEl.addEventListener("pointerdown", onPointerDown);
+  gridEl.addEventListener("pointermove", onPointerMove);
+  gridEl.addEventListener("pointerup", onPointerUp);
+  gridEl.addEventListener("pointercancel", onPointerUp);
+  gridEl.addEventListener("pointerleave", () => { if(selecting) onPointerUp(); });
+
+  // --- Hint (Show me how) — usable ONCE per puzzle
+  let hintUsed = false;
+  let hinting = false;
+
+  function setHintMode(on){
+    // Hint mode only disables learner input while the demo runs.
+    // Cursor stays as a pen for both hint + normal play.
+    hinting = on;
+  }
+
+  // Demo path for the hint (ROBOT at row y=8, x=2..6)
+  const demoCoords = [
+    {x:2, y:8},
+    {x:3, y:8},
+    {x:4, y:8},
+    {x:5, y:8},
+    {x:6, y:8}
+  ];
+
+  function demoSolveWord(coords, speedMs = 140){
+    // IMPORTANT: This is a hint/demo only.
+    // It must NOT award the word (no lock, no cross-off, no pop).
+    setHintMode(true);
+    btnDemo.disabled = true;
+    btnDemo.textContent = "Hint used";
+    clearPreview();
+
+    let i = 0;
+    const tick = () => {
+      if (i >= coords.length) {
+        setTimeout(() => {
+          gridEl.querySelectorAll(".cell.preview").forEach(c => c.classList.remove("preview"));
+          previewCoords = [];
+          refreshLockedCells();
+          setHintMode(false); // cursor disappears for learner
+        }, 450);
+        return;
+      }
+
+      const {x,y} = coords[i];
+      const c = getCell(x,y);
+      if (c && !c.classList.contains("locked")) c.classList.add("preview");
+      i++;
+      setTimeout(tick, speedMs);
+    };
+
+    setTimeout(tick, 450);
+  }
+
+  btnDemo.addEventListener("click", () => {
+    if (hintUsed) return;
+    hintUsed = true;
+    demoSolveWord(demoCoords);
+  });
+
+  function resetPuzzle(){
+    resetTimer();
+
+    // reset hint availability (once per puzzle)
+    hintUsed = false;
+    hinting = false;
+    setHintMode(false);
+    btnDemo.disabled = false;
+    btnDemo.textContent = "Show me how";
+
+    // clear state
+    foundWords.clear();
+    lockedCells.clear();
+    wordColor.clear();
+    colorIndex = 0;
+
+    // clear visuals in grid
+    gridEl.querySelectorAll(".cell").forEach(c => {
+      c.classList.remove("preview", "locked");
+      c.style.background = "white";
+      c.style.color = "";
+    });
+
+    // clear word pills
+    words.forEach(w => {
+      const pill = document.getElementById(`w_${w}`);
+      if (pill){
+        pill.classList.remove("found", "crossed", "jello");
+        pill.style.background = "#ddd";
+        pill.style.color = "";
+      }
+    });
+
+    // close celebration
+    celebrateEl.style.display = "none";
+    confettiCanvas.style.display = "none";
+
+    clearPreview();
+  }
+
+  btnReset.addEventListener("click", () => resetPuzzle());
+  btnPlayAgain.addEventListener("click", () => resetPuzzle());
+
+  // No auto-hint on load.
+  // The learner must press "Show me how" (once) if they want the hint.
+</script>
+
+</body>
+</html>
